@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Load Guard
+Comment=Warns before memory runs out and runs heavy jobs one at a time
+Exec=loadguard
+Icon=com.loadguard.app
+Categories=System;Monitor;
+Keywords=memory;RAM;freeze;queue;jobs;
+StartupNotify=true

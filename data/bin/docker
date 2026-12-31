@@ -1,0 +1,88 @@
+#!/usr/bin/python3 -I
+"""Stands in front of docker inside a Load Guard job (first on PATH).
+
+A container lives outside the job, so the job's limit does not reach it. This gives every
+`docker run` and `docker create` the same limit and a label by which the job finds it again."""
+import os
+import pathlib
+import sys
+
+GLOBAL_VALUE = {"--config", "-c", "--context", "-H", "--host", "-l", "--log-level", "--tlscacert", "--tlscert", "--tlskey"}
+# Options of `docker run` that take no value. All others do.
+RUN_PLAIN = {"--detach", "--interactive", "--tty", "--rm", "--privileged", "--init", "--read-only", "--no-healthcheck",
+             "--publish-all", "--oom-kill-disable", "--sig-proxy", "--disable-content-trust", "--quiet", "--use-api-socket", "--help"}
+UNLIMITED = {"build", "buildx", "builder", "compose", "exec", "stack", "service"}
+
+
+def subcommand(args):
+    """Index of the first word that is a command, after docker's own options."""
+    i = 0
+    while i < len(args) and args[i].startswith("-"):
+        i += 2 if args[i] in GLOBAL_VALUE else 1
+    return i
+
+
+def own_options(args):
+    """The options before the image name, as given to docker run."""
+    out, i = [], 0
+    while i < len(args) and args[i].startswith("-") and args[i] != "--":
+        a = args[i]
+        out.append(a)
+        if a.startswith("--"):
+            takes = "=" not in a and a not in RUN_PLAIN
+        else:                          # -it, -d, -m 2g, -m2g, -itv /a:/b
+            letters = a[1:].split("=")[0]
+            k = next((n for n, c in enumerate(letters) if c not in "ditPq"), None)
+            takes = k is not None and k == len(letters) - 1 and "=" not in a
+            if k is not None:
+                out.append("-" + letters[k])
+        i += 2 if takes else 1
+    return out
+
+
+def rewrite(args, cap, cores, job):
+    """Returns (new arguments, name of a command that cannot be limited or None)."""
+    i = subcommand(args)
+    if args[i:i + 1] == ["container"]:
+        i += 1
+    word = args[i] if i < len(args) else ""
+    if word == "image" and args[i + 1:i + 2] == ["build"]:
+        return args, "image build"
+    if word not in ("run", "create"):
+        return args, word if word in UNLIMITED else None
+    given = {o.split("=")[0] for o in own_options(args[i + 1:])}
+    add = ["--label", f"loadguard.job={job}"]
+    if not given & {"-m", "--memory"}:
+        add += ["--memory", str(cap)]
+        if "--memory-swap" not in given:
+            add += ["--memory-swap", str(cap)]
+    if not given & {"--cpus", "--cpuset-cpus", "--cpu-quota"}:
+        add += ["--cpus", str(cores)]
+    return args[:i + 1] + add + args[i + 1:], None
+
+
+def main():
+    here = pathlib.Path(__file__).resolve().parent
+    path = [p for p in os.environ.get("PATH", os.defpath).split(":") if p and pathlib.Path(p).resolve() != here]
+    os.environ["PATH"] = ":".join(path)
+    folder, args = os.environ.get("LOADGUARD_JOB"), sys.argv[1:]
+    if folder:
+        job = pathlib.Path(folder)
+        before = args
+        args, unlimited = rewrite(args, int(os.environ["LOADGUARD_CAP"]), int(os.environ["LOADGUARD_CORES"]), job.name)
+        if unlimited:
+            print(f"Load Guard: the memory limit does not reach docker {unlimited}", file=sys.stderr, flush=True)
+        if args is not before:         # only then there is a container to look after
+            try:
+                (job / "docker").touch()
+            except OSError:
+                pass
+    try:
+        os.execvp("docker", ["docker", *args])
+    except OSError as e:
+        print(f"docker: {e.strerror}", file=sys.stderr)
+        sys.exit(127)
+
+
+if __name__ == "__main__":
+    main()

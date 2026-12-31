@@ -1,0 +1,10 @@
+#!/usr/bin/python3 -I
+"""Starts Load Guard. Not `python3 -m loadguard`: that looks for modules in the current folder first, so a json.py
+or select.py in the project somebody works in would be run instead of Python's own. -I looks only where it should."""
+import pathlib
+import sys
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+from loadguard.__main__ import main
+
+sys.exit(main())
