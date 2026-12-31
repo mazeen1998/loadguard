@@ -72,3 +72,7 @@ hand, it is left alone until the shortage is over. Its limit still holds.
     python3 tests/test_core.py; python3 tests/test_jobs.py; python3 tests/test_monitor.py; python3 tests/test_docker.py; python3 tests/test_start.py; python3 tests/test_advice.py; python3 tests/test_chain.py      (they may run side by side)
     tests/look.sh /tmp/pictures        pictures of every page (image linux-app-tester)
     docker run --rm --init --memory 400m --network none -v "$PWD:/app:ro" linux-app-tester ui python3 /app/tests/desktop.py       (and window.py, newjob.py, freeze.py)
+
+## Licence
+
+MIT, see [LICENSE](LICENSE).
